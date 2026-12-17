@@ -1,0 +1,63 @@
+name: allotbook
+description: Actual use records for public-land grazing permits.
+publish_to: none
+
+# version: <semver>+<build number>
+# The build number is MAJOR*10000 + MINOR*100 + PATCH, so it always rises with
+# the version (1.0.0 -> 10000, 1.2.3 -> 10203). tool/bump_version.sh keeps the
+# two in step; the release workflow refuses a tag that does not match.
+version: 1.0.0+10000
+
+environment:
+  sdk: ^3.14.0
+  flutter: ">=3.50.0"
+
+dependencies:
+  aum:
+    path: ../packages/aum
+  file_selector: ^1.1.0
+  flutter:
+    sdk: flutter
+  intl: ^0.20.3
+  material_ui: ^1.14.0
+  package_info_plus: ^10.2.2
+  path: ^1.9.1
+  path_provider: ^2.1.6
+  pdf: ^3.13.1
+  printing: ^5.15.1
+  share_plus: ^13.3.1
+  sqflite: ^2.4.7
+
+dev_dependencies:
+  flutter_launcher_icons: ^0.14.4
+  flutter_lints: ^6.0.0
+  flutter_test:
+    sdk: flutter
+  sqflite_common_ffi: ^2.4.8
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/fonts/PublicSans-Regular.ttf
+    - assets/fonts/PublicSans-Bold.ttf
+    - assets/fonts/PublicSans-LICENSE.md
+    - assets/icon/icon_256.png
+  fonts:
+    - family: PublicSans
+      fonts:
+        - asset: assets/fonts/PublicSans-Regular.ttf
+        - asset: assets/fonts/PublicSans-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/PublicSans-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/PublicSans-Bold.ttf
+          weight: 700
+
+flutter_launcher_icons:
+  image_path: assets/icon/icon.png
+  android: true
+  ios: true
+  remove_alpha_ios: true
+  adaptive_icon_background: "#33503A"
+  adaptive_icon_foreground: assets/icon/icon_foreground.png
+  min_sdk_android: 24
