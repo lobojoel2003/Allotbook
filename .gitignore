@@ -1,0 +1,21 @@
+# OS and editors
+.DS_Store
+*.swp
+.idea/
+*.iml
+.vscode/*
+!.vscode/extensions.json
+
+# Dart and Flutter
+.dart_tool/
+build/
+coverage/
+.flutter-plugins-dependencies
+
+# Release output from the workflows
+dist/
+
+# Signing material: never commit
+*.jks
+*.keystore
+key.properties
