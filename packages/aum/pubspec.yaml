@@ -1,0 +1,19 @@
+name: aum
+description: >-
+  Animal unit month (AUM) arithmetic for BLM public-land grazing permits:
+  schedule lines, actual use from a move log, permit checks, and report lines.
+version: 1.0.0
+repository: https://github.com/lobojoel2003/Allotbook/tree/main/packages/aum
+issue_tracker: https://github.com/lobojoel2003/Allotbook/issues
+publish_to: none
+topics:
+  - agriculture
+  - grazing
+  - ranching
+
+environment:
+  sdk: ^3.14.0
+
+dev_dependencies:
+  lints: ^6.0.0
+  test: ^1.25.6
