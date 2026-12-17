@@ -233,6 +233,10 @@ git tag -a v1.1.0 -m "Allotbook 1.1.0"
 git push origin main v1.1.0
 ```
 
+Or, without pushing a tag: **Actions → Release → Run workflow** on `main` with
+tag `v1.1.0`. The run builds `main`'s head and creates the tag there when it
+publishes; run it again with the same tag to rebuild that release.
+
 ### Android signing
 
 Without secrets, release builds are signed with a CI debug key: they install,

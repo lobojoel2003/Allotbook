@@ -1,15 +1,19 @@
 name: Release
 
-# Push a tag `vX.Y.Z` (matching app/pubspec.yaml, see tool/version.sh) to
-# build and publish a GitHub release. Re-run for an existing tag from the
-# Actions tab with the tag as input.
+# Two ways to release version X.Y.Z (see tool/version.sh and CONTRIBUTING.md):
+#
+# - push a tag `vX.Y.Z` that matches app/pubspec.yaml, or
+# - run this workflow from the Actions tab on a branch (usually main) with
+#   tag `vX.Y.Z`. It builds that branch's head and creates the tag there when
+#   it publishes. If the tag already exists it must point at that commit, so
+#   the same run also rebuilds an existing release.
 on:
   push:
     tags: ['v[0-9]+.[0-9]+.[0-9]+']
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing tag to (re)build, e.g. v1.0.0
+        description: Version tag to release, e.g. v1.0.0
         required: true
 
 concurrency:
@@ -34,11 +38,21 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          ref: ${{ env.TAG }}
+          ref: ${{ github.sha }}
       - name: Tag matches pubspec.yaml and CHANGELOG.md
         id: version
         run: |
           tool/version.sh check "$TAG"
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            # An existing tag must already point at the commit being built.
+            refs="$(git ls-remote --tags origin "$TAG")"
+            existing="$(echo "$refs" | awk '/\^\{\}$/ { print $1 }')"
+            [ -n "$existing" ] || existing="$(echo "$refs" | awk 'NR == 1 { print $1 }')"
+            if [ -n "$existing" ] && [ "$existing" != "$GITHUB_SHA" ]; then
+              echo "::error::$TAG already points at $existing, not $GITHUB_SHA"
+              exit 1
+            fi
+          fi
           full="$(tool/version.sh current)"
           echo "version=${full%+*}" >> "$GITHUB_OUTPUT"
           echo "build=${full#*+}" >> "$GITHUB_OUTPUT"
@@ -73,7 +87,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          ref: ${{ env.TAG }}
+          ref: ${{ github.sha }}
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -139,7 +153,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          ref: ${{ env.TAG }}
+          ref: ${{ github.sha }}
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -173,7 +187,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          ref: ${{ env.TAG }}
+          ref: ${{ github.sha }}
       - uses: actions/download-artifact@v5
         with:
           path: dist
@@ -215,9 +229,10 @@ jobs:
             gh release upload "$TAG" dist/* --clobber
             gh release edit "$TAG" --title "Allotbook $VERSION" --notes-file notes.md
           else
+            # Creates the tag on this commit when it does not exist yet.
             gh release create "$TAG" dist/* \
+              --target "$GITHUB_SHA" \
               --title "Allotbook $VERSION" \
               --notes-file notes.md \
-              --verify-tag \
               --latest
           fi
