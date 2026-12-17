@@ -49,6 +49,14 @@ android {
         }
     }
 
+    lint {
+        // The release-only "lint vital" pass crashes inside Android Lint
+        // (NoSuchMethodError in its Java doc parser) while analyzing
+        // file_selector_android's sources. Lint still runs with
+        // `./gradlew lint`; it just no longer gates release builds.
+        checkReleaseBuilds = false
+    }
+
     buildTypes {
         release {
             signingConfig =
