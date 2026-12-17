@@ -1,0 +1,33 @@
+name: Bug report
+description: Something in Allotbook is wrong or broken.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Please leave out your authorization number, allotment numbers, addresses and anything else you would not post publicly.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what you saw instead.
+    validations:
+      required: true
+  - type: textarea
+    id: numbers
+    attributes:
+      label: If an AUM figure looks wrong
+      description: The schedule line or entries involved (number, kind, dates, % public land) and the figure you expected, with where it came from (permit, grazing bill).
+  - type: input
+    id: version
+    attributes:
+      label: Allotbook version
+      description: Settings → About.
+      placeholder: 1.0.0 (10000)
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Phone and OS
+      placeholder: Pixel 8, Android 16 / iPhone 15, iOS 26

@@ -1,0 +1,223 @@
+name: Release
+
+# Push a tag `vX.Y.Z` (matching app/pubspec.yaml, see tool/version.sh) to
+# build and publish a GitHub release. Re-run for an existing tag from the
+# Actions tab with the tag as input.
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag to (re)build, e.g. v1.0.0
+        required: true
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  FLUTTER_VERSION: 3.50.3
+  TAG: ${{ inputs.tag || github.ref_name }}
+
+jobs:
+  verify:
+    name: Verify version and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      build: ${{ steps.version.outputs.build }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.TAG }}
+      - name: Tag matches pubspec.yaml and CHANGELOG.md
+        id: version
+        run: |
+          tool/version.sh check "$TAG"
+          full="$(tool/version.sh current)"
+          echo "version=${full%+*}" >> "$GITHUB_OUTPUT"
+          echo "build=${full#*+}" >> "$GITHUB_OUTPUT"
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - name: Test aum library
+        working-directory: packages/aum
+        run: |
+          dart pub get
+          dart analyze --fatal-infos
+          dart test
+      - name: Test app
+        working-directory: app
+        run: |
+          flutter pub get
+          flutter analyze --fatal-infos
+          flutter test
+
+  android:
+    name: Android APK and AAB
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      VERSION: ${{ needs.verify.outputs.version }}
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.TAG }}
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - name: Release signing key
+        id: signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/app/upload-keystore.jks
+            {
+              echo "storeFile=upload-keystore.jks"
+              echo "storePassword=$ANDROID_KEYSTORE_PASSWORD"
+              echo "keyAlias=$ANDROID_KEY_ALIAS"
+              echo "keyPassword=$ANDROID_KEY_PASSWORD"
+            } > android/key.properties
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::No Android signing secrets set; release builds are signed with a CI debug key."
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+          fi
+      - run: flutter pub get
+      - name: Build APK
+        run: flutter build apk --release
+      - name: Build App Bundle
+        run: flutter build appbundle --release
+      - name: Collect
+        run: |
+          mkdir -p ../dist
+          cp build/app/outputs/flutter-apk/app-release.apk "../dist/allotbook-$VERSION-android.apk"
+          cp build/app/outputs/bundle/release/app-release.aab "../dist/allotbook-$VERSION-android.aab"
+          echo "${{ steps.signing.outputs.signed }}" > ../dist/.android-signed
+      - name: Remove signing material
+        if: always()
+        run: rm -f android/key.properties android/app/upload-keystore.jks
+      - uses: actions/upload-artifact@v5
+        with:
+          name: android
+          path: dist/
+          include-hidden-files: true
+          retention-days: 7
+
+  ios:
+    name: iOS (unsigned IPA)
+    needs: verify
+    runs-on: macos-latest
+    timeout-minutes: 45
+    env:
+      VERSION: ${{ needs.verify.outputs.version }}
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.TAG }}
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - run: flutter pub get
+      - name: Build
+        run: flutter build ios --release --no-codesign
+      - name: Package IPA
+        run: |
+          mkdir -p ../dist Payload
+          cp -R build/ios/iphoneos/Runner.app Payload/
+          zip -qr "../dist/allotbook-$VERSION-ios-unsigned.ipa" Payload
+      - uses: actions/upload-artifact@v5
+        with:
+          name: ios
+          path: dist/
+          retention-days: 7
+
+  publish:
+    name: Publish GitHub release
+    needs: [verify, android, ios]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.verify.outputs.version }}
+      BUILD: ${{ needs.verify.outputs.build }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.TAG }}
+      - uses: actions/download-artifact@v5
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Assets and checksums
+        run: |
+          cp docs/sample/Form-4130-5-sample.pdf "dist/allotbook-$VERSION-sample-form-4130-5.pdf"
+          signed="$(cat dist/.android-signed 2>/dev/null || echo false)"
+          echo "ANDROID_SIGNED=$signed" >> "$GITHUB_ENV"
+          rm -f dist/.android-signed
+          (cd dist && sha256sum * > SHA256SUMS.txt)
+          ls -la dist
+      - name: Release notes
+        run: |
+          {
+            tool/version.sh notes "$VERSION"
+            echo
+            echo "## Downloads"
+            echo
+            echo "| File | What it is |"
+            echo "| --- | --- |"
+            echo "| \`allotbook-$VERSION-android.apk\` | Android app. Open it on the phone to install. |"
+            echo "| \`allotbook-$VERSION-android.aab\` | Android App Bundle for Google Play. |"
+            echo "| \`allotbook-$VERSION-ios-unsigned.ipa\` | iOS build without a signature, for re-signing or sideloading. |"
+            echo "| \`allotbook-$VERSION-sample-form-4130-5.pdf\` | A filled Form 4130-5 from the sample permit. |"
+            echo "| \`SHA256SUMS.txt\` | Checksums for the files above. |"
+            echo
+            echo "Version $VERSION, build $BUILD (Android versionCode and iOS build number)."
+            if [ "$ANDROID_SIGNED" != "true" ]; then
+              echo
+              echo "> [!NOTE]"
+              echo "> This Android build is signed with a CI debug key, so it installs for testing but cannot update an install signed with another key. Add the signing secrets described in the README to ship signed builds."
+            fi
+          } > notes.md
+          cat notes.md
+      - name: Create or update release
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
+            gh release edit "$TAG" --title "Allotbook $VERSION" --notes-file notes.md
+          else
+            gh release create "$TAG" dist/* \
+              --title "Allotbook $VERSION" \
+              --notes-file notes.md \
+              --verify-tag \
+              --latest
+          fi
