@@ -176,6 +176,11 @@ jobs:
   publish:
     name: Publish GitHub release
     needs: [verify, android, ios]
+    # Publish once Android is built even if GitHub has no macOS runner free
+    # for the iOS job; re-running that job later adds the IPA.
+    if: >-
+      ${{ always() && needs.verify.result == 'success' &&
+      needs.android.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -197,6 +202,8 @@ jobs:
           cp docs/sample/Form-4130-5-sample.pdf "dist/allotbook-$VERSION-sample-form-4130-5.pdf"
           signed="$(cat dist/.android-signed 2>/dev/null || echo false)"
           echo "ANDROID_SIGNED=$signed" >> "$GITHUB_ENV"
+          if ls dist/*.ipa >/dev/null 2>&1; then ios=true; else ios=false; fi
+          echo "IOS_BUILT=$ios" >> "$GITHUB_ENV"
           rm -f dist/.android-signed
           (cd dist && sha256sum * > SHA256SUMS.txt)
           ls -la dist
@@ -211,11 +218,18 @@ jobs:
             echo "| --- | --- |"
             echo "| \`allotbook-$VERSION-android.apk\` | Android app. Open it on the phone to install. |"
             echo "| \`allotbook-$VERSION-android.aab\` | Android App Bundle for Google Play. |"
-            echo "| \`allotbook-$VERSION-ios-unsigned.ipa\` | iOS build without a signature, for re-signing or sideloading. |"
+            if [ "$IOS_BUILT" = true ]; then
+              echo "| \`allotbook-$VERSION-ios-unsigned.ipa\` | iOS build without a signature, for re-signing or sideloading. |"
+            fi
             echo "| \`allotbook-$VERSION-sample-form-4130-5.pdf\` | A filled Form 4130-5 from the sample permit. |"
             echo "| \`SHA256SUMS.txt\` | Checksums for the files above. |"
             echo
             echo "Version $VERSION, build $BUILD (Android versionCode and iOS build number)."
+            if [ "$IOS_BUILT" != true ]; then
+              echo
+              echo "> [!NOTE]"
+              echo "> The iOS build is not attached yet; it is added when the iOS job of this release run completes."
+            fi
             if [ "$ANDROID_SIGNED" != "true" ]; then
               echo
               echo "> [!NOTE]"
